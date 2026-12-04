@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { db } from "../../firebase";
-import { collection, getDocs, orderBy, query } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
 import Navbar from "../../components/navbar/Navbar";
 import Footer from "../../components/footer/Footer";
+import { sortByCreatedAtDesc } from "../../utils/sortByCreatedAt";
 import "./Projects.css";
 
 /* ── helpers ──────────────────────────────────────────────── */
@@ -198,9 +199,8 @@ const Projects = () => {
   useEffect(() => {
     const fetchProjects = async () => {
       try {
-        const q    = query(collection(db, "projects"), orderBy("createdAt", "desc"));
-        const snap = await getDocs(q);
-        setProjects(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        const snap = await getDocs(collection(db, "projects"));
+        setProjects(sortByCreatedAtDesc(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
       } catch (err) {
         console.error("Failed to fetch projects:", err);
       } finally {

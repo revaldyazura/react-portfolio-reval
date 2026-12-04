@@ -238,6 +238,23 @@
 }
 .admin-skill-add .admin-input { flex: 1; }
 
+.admin-skill-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.75rem;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-skill-item__fields {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
 /* file upload */
 .admin-upload-area {
   border: 1.5px dashed var(--border);
@@ -498,6 +515,8 @@
   .admin-nav-btn { width: auto; border-left: none; border-bottom: 2px solid transparent; padding: 8px 12px; }
   .admin-nav-btn.active { border-bottom-color: var(--cyan); border-left-color: transparent; }
   .admin-img-grid { grid-template-columns: 1fr 1fr; }
+  .admin-skill-item { flex-direction: column; align-items: stretch; }
+  .admin-skill-item__fields { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

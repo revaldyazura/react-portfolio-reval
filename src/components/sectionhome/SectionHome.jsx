@@ -146,7 +146,7 @@ const SectionHome = ({ showToast }) => {
 
       {/* experience */}
       <div className="admin-card">
-        <p className="admin-card__title">Experience</p>
+        <p className="admin-card__title">Experiences</p>
         {expItems.map((exp, i) => (
           <div key={i} className="admin-exp-item">
             <div className="admin-exp-item__header">

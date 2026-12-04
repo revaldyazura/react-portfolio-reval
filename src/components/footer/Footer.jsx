@@ -66,9 +66,9 @@ const Footer = () => {
                 </a>
               )}
               {contact?.phone && (
-                <a href={`tel:${contact.phone}`} className="footer__contact-item">
+                <a href={`https://wa.me/62${contact.phone}`} className="footer__contact-item">
                   <span className="footer__contact-icon">◎</span>
-                  {contact.phone}
+                  0{contact.phone}
                 </a>
               )}
               {contact?.location && (

@@ -4,12 +4,16 @@ import { signOut } from "firebase/auth";
 import {
   doc, getDoc, setDoc,
   collection, getDocs, addDoc, updateDoc, deleteDoc,
-  orderBy, query,
 } from "firebase/firestore";
 import { auth, db } from "../../firebase";
 import { AuthContext } from "../../context/AuthContext";
 import "./Admin.css";
 import ImgSlot from "../../components/imgslot/ImgSlot.jsx";
+import {
+  getCreatedAtMs,
+  sortByCreatedAtDesc,
+  backfillExperienceCreatedAt,
+} from "../../utils/sortByCreatedAt";
 // import SectionHome from "../../components/sectionhome/SectionHome.jsx";
 
 
@@ -117,14 +121,30 @@ const Field = ({ label, children }) => (
 //   );
 // };
 
+const parseSkillEntry = (raw = "") => {
+  const idx = raw.indexOf(":");
+  if (idx === -1) return { category: "", skill: raw.trim() };
+  return {
+    category: raw.slice(0, idx).trim(),
+    skill: raw.slice(idx + 1).trim(),
+  };
+};
+
+const formatSkillEntry = ({ category = "", skill = "" }) => {
+  const cleanSkill = skill.trim();
+  if (!cleanSkill) return null;
+  const cleanCategory = category.trim();
+  return cleanCategory ? `${cleanCategory}: ${cleanSkill}` : cleanSkill;
+};
+
 /* ════════════════════════════════════════════════════════════
    SECTION: HOME
 ════════════════════════════════════════════════════════════ */
 const SectionHome = ({ showToast }) => {
-  const [data, setData]             = useState({ name:"", role:"", bio:"", skills:[], cvPath:"/cv_raihan_revaldy_azura.pdf" });
+  const [data, setData]             = useState({ name:"", role:"", bio:"", photoUrl:"", cvPath:"/cv_raihan_revaldy_azura.pdf" });
   const [loading, setLoading]       = useState(true);
   const [saving, setSaving]         = useState(false);
-  const [skillInput, setSkillInput] = useState("");
+  const [skillItems, setSkillItems] = useState([]);
   const [cvFile, setCvFile]         = useState(null);
   const [expItems, setExpItems]     = useState([]);
 
@@ -134,22 +154,40 @@ const SectionHome = ({ showToast }) => {
         const snap = await getDoc(doc(db, "meta", "home"));
         if (snap.exists()) {
           const d = snap.data();
-          setData({ name: d.name||"", role: d.role||"", bio: d.bio||"", skills: d.skills||[], cvPath: d.cvPath||"/cv_raihan_revaldy_azura.pdf" });
-          setExpItems(d.experience || []);
+          setData({
+            name: d.name || "",
+            role: d.role || "",
+            bio: d.bio || "",
+            photoUrl: d.photoUrl || "",
+            cvPath: d.cvPath || "/cv_raihan_revaldy_azura.pdf",
+          });
+          setSkillItems((d.skills || []).map(parseSkillEntry));
+
+          const { normalized, needsBackfill } = backfillExperienceCreatedAt(d.experience || []);
+          const sortedExp = sortByCreatedAtDesc(normalized);
+          setExpItems(sortedExp);
+
+          if (needsBackfill) {
+            try {
+              await updateDoc(doc(db, "meta", "home"), { experience: sortedExp });
+            } catch (err) {
+              console.error("Failed to backfill experience createdAt:", err);
+            }
+          }
         }
       } finally { setLoading(false); }
     };
     fetch();
   }, []);
 
-  const addSkill = () => {
-    const v = skillInput.trim();
-    if (!v || data.skills.includes(v)) return;
-    setData(p => ({ ...p, skills: [...p.skills, v] }));
-    setSkillInput("");
-  };
-  const removeSkill = (s) => setData(p => ({ ...p, skills: p.skills.filter(x => x !== s) }));
-  const addExp      = () => setExpItems(p => [...p, { date:"", title:"", description:"" }]);
+  const addSkill    = () => setSkillItems(p => [...p, { category: "", skill: "" }]);
+  const updateSkill = (i, field, val) => setSkillItems(p => p.map((x, idx) => (idx === i ? { ...x, [field]: val } : x)));
+  const removeSkill = (i) => setSkillItems(p => p.filter((_, idx) => idx !== i));
+  const addExp      = () => setExpItems(p => {
+    const maxMs = p.reduce((max, item) => Math.max(max, getCreatedAtMs(item) ?? 0), 0);
+    const createdAt = new Date(Math.max(Date.now(), maxMs + 1));
+    return [{ date:"", title:"", description:"", createdAt }, ...p];
+  });
   const updateExp   = (i, field, val) => setExpItems(p => p.map((x,idx) => idx===i ? {...x,[field]:val} : x));
   const removeExp   = (i) => setExpItems(p => p.filter((_,idx) => idx!==i));
 
@@ -174,8 +212,18 @@ const SectionHome = ({ showToast }) => {
         }
       }
 
-      await setDoc(doc(db, "meta", "home"), { ...data, cvPath, experience: expItems });
+      const serializedSkills = skillItems.map(formatSkillEntry).filter(Boolean);
+      const { normalized } = backfillExperienceCreatedAt(expItems);
+      const sortedExp = sortByCreatedAtDesc(normalized);
+
+      await setDoc(
+        doc(db, "meta", "home"),
+        { ...data, skills: serializedSkills, cvPath, experience: sortedExp },
+        { merge: true }
+      );
       setData(p => ({ ...p, cvPath }));
+      setSkillItems(serializedSkills.map(parseSkillEntry));
+      setExpItems(sortedExp);
       setCvFile(null);
       if (!cvFile) showToast("Home content saved.");
     } catch (err) {
@@ -198,6 +246,9 @@ const SectionHome = ({ showToast }) => {
         </Field>
         <Field label="Role / title">
           <input className="admin-input" value={data.role} onChange={e=>setData(p=>({...p,role:e.target.value}))} placeholder="Full-Stack Developer" />
+        </Field>
+        <Field label="Profile photo URL / path">
+          <input className="admin-input" value={data.photoUrl} onChange={e=>setData(p=>({...p,photoUrl:e.target.value}))} placeholder="/photo.jpg or https://..." />
         </Field>
         <Field label="Bio — use **bold** for emphasis, newline for paragraphs">
           <textarea className="admin-textarea" rows={5} value={data.bio} onChange={e=>setData(p=>({...p,bio:e.target.value}))} placeholder="Tell visitors about yourself..." style={{ minHeight:"120px" }} />
@@ -239,30 +290,36 @@ const SectionHome = ({ showToast }) => {
         <p style={{ fontFamily:"var(--font-mono)", fontSize:"0.68rem", color:"var(--muted)", marginBottom:"10px" }}>
           Format: <span style={{ color:"var(--cyan)" }}>Category: Skill</span> e.g. "Frontend: React"
         </p>
-        <div className="admin-skills-list">
-          {data.skills.map(s => (
-            <span key={s} className="admin-skill-tag">
-              {s}
-              <button className="admin-skill-remove" onClick={()=>removeSkill(s)} type="button" aria-label={`Remove ${s}`}>×</button>
-            </span>
-          ))}
-          {data.skills.length===0 && (
-            <span style={{ fontFamily:"var(--font-mono)", fontSize:"0.7rem", color:"var(--muted)" }}>No skills added yet.</span>
-          )}
-        </div>
-        <div className="admin-skill-add">
-          <input className="admin-input" placeholder="Frontend: React" value={skillInput}
-            onChange={e=>setSkillInput(e.target.value)}
-            onKeyDown={e=>e.key==="Enter"&&(e.preventDefault(),addSkill())} />
-          <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={addSkill} type="button">+ Add</button>
-        </div>
+        {skillItems.map((item, i) => (
+          <div key={i} className="admin-skill-item">
+            <div className="admin-skill-item__fields">
+              <input
+                className="admin-input"
+                placeholder="Category (e.g. Frontend)"
+                value={item.category}
+                onChange={e => updateSkill(i, "category", e.target.value)}
+              />
+              <input
+                className="admin-input"
+                placeholder="Skill (e.g. React)"
+                value={item.skill}
+                onChange={e => updateSkill(i, "skill", e.target.value)}
+              />
+            </div>
+            <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => removeSkill(i)} type="button">Remove</button>
+          </div>
+        ))}
+        {skillItems.length === 0 && (
+          <p style={{ fontFamily:"var(--font-mono)", fontSize:"0.7rem", color:"var(--muted)", marginBottom:"8px" }}>No skills added yet.</p>
+        )}
+        <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={addSkill} type="button" style={{ marginTop:"4px" }}>+ Add skill</button>
       </div>
 
       {/* experience */}
       <div className="admin-card">
         <p className="admin-card__title">Experience</p>
         {expItems.map((exp, i) => (
-          <div key={i} className="admin-exp-item">
+          <div key={getCreatedAtMs(exp) ?? i} className="admin-exp-item">
             <div className="admin-exp-item__header">
               <input className="admin-input" style={{ flex:1 }} placeholder="Jun 2023 – Aug 2024" value={exp.date} onChange={e=>updateExp(i,"date",e.target.value)} />
               <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={()=>removeExp(i)} type="button">Remove</button>
@@ -305,9 +362,8 @@ const SectionProjects = ({ showToast }) => {
   useEffect(() => {
     const fetch = async () => {
       try {
-        const q    = query(collection(db,"projects"), orderBy("createdAt","desc"));
-        const snap = await getDocs(q);
-        setProjects(snap.docs.map(d => ({ id:d.id, ...d.data() })));
+        const snap = await getDocs(collection(db, "projects"));
+        setProjects(sortByCreatedAtDesc(snap.docs.map(d => ({ id:d.id, ...d.data() }))));
       } finally { setLoading(false); }
     };
     fetch();
@@ -358,21 +414,29 @@ const SectionProjects = ({ showToast }) => {
         }
       }
 
-      const payload = { ...form, images, createdAt: new Date() };
+      const payload = {
+        ...form,
+        images,
+        ...(activeId === "__new__" ? { createdAt: new Date() } : {}),
+      };
 
       if (activeId === "__new__") {
         const ref  = await addDoc(collection(db,"projects"), payload);
-        setProjects(p => [...p, { id:ref.id, ...payload }]);
+        setProjects(p => sortByCreatedAtDesc([{ id:ref.id, ...payload }, ...p]));
         setActiveId(ref.id);
         showToast("Project created.");
       } else {
         await updateDoc(doc(db,"projects",activeId), payload);
-        setProjects(p => p.map(x => x.id===activeId ? {...x,...payload} : x));
+        setProjects(p => sortByCreatedAtDesc(p.map(x => x.id===activeId ? {...x,...payload} : x)));
         showToast("Project saved.");
       }
 
       setImgFiles([null,null,null]);
-      setForm(p => ({ ...p, images }));
+      setForm(p => ({
+        ...p,
+        images,
+        ...(payload.createdAt !== undefined ? { createdAt: payload.createdAt } : {}),
+      }));
     } catch (err) {
       showToast("Failed to save: " + err.message, "error");
     } finally { setSaving(false); }
@@ -524,7 +588,7 @@ const SectionContact = ({ showToast }) => {
   const save = async () => {
     setSaving(true);
     try {
-      await setDoc(doc(db,"meta","contact"), data);
+      await setDoc(doc(db,"meta","contact"), data, { merge: true });
       showToast("Contact info saved.");
     } catch { showToast("Failed to save.", "error"); }
     finally { setSaving(false); }

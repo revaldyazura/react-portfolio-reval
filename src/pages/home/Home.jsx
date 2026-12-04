@@ -5,6 +5,7 @@ import Navbar from "../../components/navbar/Navbar";
 import Footer from "../../components/footer/Footer";
 import CvPanel from "../../components/cvpanel/CvPanel";
 import SkillGroup from "../../components/skillgroup/SkillGroup";
+import { getCreatedAtMs, sortByCreatedAtDesc } from "../../utils/sortByCreatedAt";
 import "./Home.css";
 
 /* ── helpers ──────────────────────────────────────────────── */
@@ -79,7 +80,7 @@ const Home = () => {
   }, []);
 
   const skillGroups  = parseSkillGroups(homeData?.skills);
-  const experiences  = homeData?.experience || [];
+  const experiences  = sortByCreatedAtDesc(homeData?.experience || []);
   const px           = "clamp(1.5rem, 6vw, 5rem)";
 
   return (
@@ -212,7 +213,7 @@ const Home = () => {
             ) : experiences.length > 0 ? (
               experiences.map((exp, i) => (
                 <ExpItem
-                  key={i}
+                  key={getCreatedAtMs(exp) ?? i}
                   date={exp.date}
                   title={exp.title}
                   desc={exp.description}

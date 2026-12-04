@@ -166,6 +166,7 @@
   font-size: 0.875rem;
   line-height: 1.75;
   color: var(--muted);
+  white-space: pre-line;
 }
 
 /* ── buttons ──────────────────────────────────────────────── */
